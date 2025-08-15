@@ -1,0 +1,11 @@
+(library
+ (name toyc_ocaml))
+(menhir
+ (modules parser))
+(rule
+ (targets lexer.ml)
+ (deps lexer.mll)
+ (action
+  (chdir
+   %{workspace_root}
+   (run ocamllex -o lib/lexer.ml lib/lexer.mll))))

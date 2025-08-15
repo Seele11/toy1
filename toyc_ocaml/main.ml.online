@@ -1,0 +1,219 @@
+(* bin/main.ml *)
+(* 定义异常 *)
+(* exception CodegenError of string *)(*未使用，如不注释掉，会报错*)
+
+(* 1. 预处理：把全角括号替换为半角括号 *)(*原计划将test20中注释里面出现的中文括号替换为英文括号，但未生效，后新增单元加逻辑，解决问题*)
+(*let normalize (s : string) : string =
+  (* UTF-8 字节序列：'（' = EF BC 88 , '）' = EF BC 89 *)
+  (*用 Bytes，由于替换后长度必定 ≤ 原长度，可直接构造新 Bytes *)
+  let len    = String.length s in
+  let buffer = Bytes.create len in
+  let rec copy i j =
+    if i >= len then Bytes.sub_string buffer 0 j
+    else
+      match s.[i] with
+      | '\239' (* 0xEF *) ->
+          if i + 2 < len && s.[i+1] = '\188' && s.[i+2] = '\136' then begin
+            (* 全角（ *)
+            Bytes.set buffer j '(';
+            copy (i + 3) (j + 1)
+          end else if i + 2 < len && s.[i+1] = '\188' && s.[i+2] = '\137' then begin
+            (* 全角） *)
+            Bytes.set buffer j ')';
+            copy (i + 3) (j + 1)
+          end else begin
+            Bytes.set buffer j s.[i];
+            copy (i + 1) (j + 1)
+          end
+      | ch ->
+          Bytes.set buffer j ch;
+          copy (i + 1) (j + 1)
+  in
+  copy 0 0*)
+(* let normalize (s : string) : string =
+  let len = String.length s in
+  let buffer = Buffer.create len in
+  let rec copy i =
+    if i >= len then Buffer.contents buffer
+    else
+      match s.[i] with
+      | '\239' when i + 2 < len && s.[i+1] = '\188' && s.[i+2] = '\136' -> (* 全角（ *)
+        Buffer.add_char buffer '(';
+        copy (i + 3)
+      | '\239' when i + 2 < len && s.[i+1] = '\188' && s.[i+2] = '\137' -> (* 全角） *)
+        Buffer.add_char buffer ')';
+        copy (i + 3)
+      | c -> 
+        Buffer.add_char buffer c;
+        copy (i + 1)
+  in
+  copy 0 *)
+
+(* 读取文件内容的函数 *)
+(* let read_file filename =
+  let ch = open_in_bin filename in
+  let len = in_channel_length ch in
+  let content = really_input_string ch len in
+  close_in ch;
+  content *)
+
+(* 主函数 *)(*
+let () =
+ (* 检查命令行参数 -opt ，开启优化*)
+  (* let optimize = Array.length Sys.argv > 1 && Sys.argv.(1) = "-opt" in *)
+  let enable_opt = ref false in
+  let argc = Array.length Sys.argv in
+  if argc > 2 then begin
+    prerr_endline "用法: toyc_ocaml [-opt]";
+    exit 1
+  end;
+  if argc = 2 then begin
+    if Sys.argv.(1) = "-opt" then enable_opt := true
+    else begin
+      prerr_endline "未知参数";
+      exit 1
+    end
+  end;
+  (* 检查命令行参数 *)
+  (* if Array.length Sys.argv != 2 then begin
+    prerr_endline "用法: ./_build/default/bin/main.exe <输入文件.tc>";
+    exit 1
+  end; *)
+
+  (* let input_file = Sys.argv.(1) in *)
+
+  (* 检查文件扩展名 *)
+  (* if not (Filename.check_suffix input_file ".tc") then begin
+    prerr_endline "错误: 输入文件必须是 .tc 扩展名";
+    exit 1
+  end; *)
+
+  try
+    (* 读取源文件 *)
+    (*let source = read_file input_file in*)
+    (* let raw_src = read_file input_file in
+    let source  = normalize raw_src in 
+    printf "[INFO] 成功读取文件: %s\n" input_file; *)
+    (* 从标准输入读取源文件 *)
+    let raw_src = read_stdin () in
+    let source = normalize raw_src in 
+    eprintf "[INFO] 成功读取源代码\n";
+
+    (* 词法分析 *)
+    let lexbuf = Lexing.from_string source in
+    (* lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = input_file }; *)
+    lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = "<stdin>" };
+
+    (* 语法分析 *)
+    let ast = 
+      try Parser.program Lexer.token lexbuf 
+      with Parsing.Parse_error ->
+        (* let pos = lexbuf.lex_curr_p in
+        let msg = sprintf "语法错误在 %s:%d:%d" 
+            pos.pos_fname pos.pos_lnum (pos.pos_cnum - pos.pos_bol) in
+        failwith msg *)
+        let pos  = lexbuf.lex_curr_p in(*打印出语法错误的更具体位置，原洛基只能知道在哪一行，不知道到底是哪个字符出错*)
+  let curr =
+    let start = max 0 (Lexing.lexeme_start lexbuf - 5) in
+    let len   = min (String.length source - start) 10 in
+    String.sub source start len
+  in
+  let msg = sprintf "语法错误在 %s:%d:%d，附近文本: \"%s\""
+              pos.pos_fname pos.pos_lnum (pos.pos_cnum - pos.pos_bol) curr
+  in
+  failwith msg
+    in
+    eprintf "[INFO] 语法分析完成，生成AST\n";
+
+    (* 语义分析 *)
+    let _ = Semantic.check_program ast in
+    eprintf "[INFO] 语义分析完成，无错误\n";
+
+    (* 代码生成 *)
+    (* let output_file = (Filename.chop_suffix input_file ".tc") ^ ".s" in
+    let oc = open_out output_file in
+    Codegen.gen_program oc ast;
+    close_out oc;
+
+    eprintf "[SUCCESS] 编译成功! 输出文件: %s\n" output_file; *)
+    (* 代码生成 - 直接输出到标准输出 *)
+    Codegen.gen_program stdout ast;
+    eprintf "[SUCCESS] 编译成功!\n";
+
+  with
+  | Lexer.LexicalError msg -> 
+    prerr_endline ("词法错误: " ^ msg); exit 1
+  | Failure msg -> 
+    prerr_endline ("错误: " ^ msg); exit 1
+  | Semantic.Semantic_error msg -> 
+    prerr_endline ("语义错误: " ^ msg); exit 1
+  | Sys_error msg -> 
+    prerr_endline ("系统错误: " ^ msg); exit 1
+  | e -> 
+    prerr_endline ("未处理的异常: " ^ Printexc.to_string e); exit 1
+*)
+open Toyc_ocaml
+open Ast
+
+let parse_program (s : string) : func_def list =
+  let lexbuf = Lexing.from_string s in
+  try Parser.program Lexer.token lexbuf
+  with Parsing.Parse_error ->
+    let pos = lexbuf.Lexing.lex_curr_p in
+    let line = pos.Lexing.pos_lnum in
+    let col = pos.Lexing.pos_cnum - pos.Lexing.pos_bol + 1 in
+    let token = Lexing.lexeme lexbuf in
+    Printf.eprintf "Syntax error at line %d, column %d: unexpected token '%s'\n"
+      line col token;
+    exit 1
+
+let () =
+  Printexc.record_backtrace true;
+
+  let read_all_input () =
+    let rec aux acc =
+      try
+        let line = input_line stdin in
+        aux (line :: acc)
+      with End_of_file -> String.concat "\n" (List.rev acc)
+    in
+    aux []
+  in
+(* let read_stdin () =
+  let buf = Buffer.create 4096 in
+  try
+    while true do
+      Buffer.add_string buf (input_line stdin);
+      Buffer.add_char buf '\n'
+    done;
+    assert false (* 永远不会执行到这里 *)
+  with End_of_file ->
+    Buffer.contents buf *)
+  (* 处理命令行参数 调试优化*)
+  let args = Array.to_list Sys.argv |> List.tl in
+  let option_flags = [ "-print_ast"; "-print_ir"; "-block-ir"; "-opt" ] in
+  let print_ast = List.exists (( = ) "-print_ast") args in
+  let print_ir = List.exists (( = ) "-print_ir") args in
+  let block_ir = List.exists (( = ) "-block-ir") args in
+  let opt_flag = List.exists (( = ) "-opt") args in
+  let opt_flag = block_ir || opt_flag in
+
+  (* 读取 stdin 输入 *)
+  let input = read_all_input () in
+
+  (* 解析 AST *)
+  let ast = parse_program input in
+
+  if print_ast then
+    Printf.printf "AST:\n\n%s\n\n" (Ast.string_of_program ast);
+
+  let ir = Semantic.program_to_ir ast true in
+
+  if print_ir then begin 
+    Printf.printf "IR:\n\n";
+    Semantic.print_ir_program ir;
+  end ;
+
+  let asm = Codegen.compile_program ir in
+
+  Printf.printf "\n\n%s\n" asm

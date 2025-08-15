@@ -1,0 +1,7 @@
+(executable
+ (name main)
+ (public_name toyc_ocaml)
+ (libraries toyc_ocaml)
+ (flags
+  (:standard -w -32-27-26-39-8-37))
+ (modes byte exe))
